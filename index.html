@@ -1845,6 +1845,8 @@ function applyDefaults(reg){
   const set=function(k,v){ const el=document.getElementById('f-'+reg+'-'+k); if(el && !el.value && v) el.value=v; };
   if(reg==='fg'){ set('shelfMonths', (last&&last.shelfMonths)||'12'); set('producedUnit', (last&&last.producedUnit)||'ขวด'); }
   if(reg==='is' && last){ set('issuer', last.issuer); }
+  /* สถานะเริ่มต้นของรายการใหม่ — ถ้าปล่อยว่าง หน้าหลักจะไม่นับและไม่เตือน */
+  const st={rq:'รับเรื่อง', rm:'รับเข้า-รอทดลอง', sl:'กำลังศึกษา'}[reg]; if(st) set('status', st);
   if(reg==='sl' && last){ set('owner', last.owner); set('cond', last.cond); set('months', last.months); }
   syncChips(reg);
 }
