@@ -57,7 +57,7 @@
   .stat.warn{border-left-color:var(--warn)} .stat.warn .n{color:var(--warn)}
   .stat.bad{border-left-color:var(--bad)} .stat.bad .n{color:var(--bad)}
   .stat.ok{border-left-color:var(--ok)} .stat.ok .n{color:var(--ok)}
-  .stdhint{font-size:12.5px;margin-top:3px}
+  .stdhint{font-size:12.5px;margin-top:3px} .stdhint .pill{white-space:normal;margin-bottom:3px}
   .searchrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
   .searchrow input{max-width:280px}
   .footer-note{font-size:12px;color:var(--muted);text-align:center;padding:18px}
@@ -512,7 +512,6 @@ const CHANNELS = ['การตลาด','ผู้บริหาร','ลู�
 const OBJECTIVES = ['พัฒนาผลิตภัณฑ์ใหม่','พัฒนาสูตรสินค้าเดิม','พัฒนากระบวนการผลิต','พัฒนาบรรจุภัณฑ์','ลดต้นทุน','ทดสอบวัตถุดิบใหม่/ทดแทน','พัฒนา/ปรับปรุงเครื่องจักร','อื่นๆ'];
 const PRIORITY = ['สูง','กลาง','ต่ำ'];
 const RQ_STATUS = ['รับเรื่อง','กำลังพัฒนา','รอชิม/อนุมัติ','เสร็จ-บรรลุ','เสร็จ-ไม่บรรลุ','พักไว้','ยกเลิก'];
-const CATEGORIES = ['นมถั่วเหลืองสูตรดั้งเดิม','สูตรหวานน้อย','สูตรช็อคโกแลต/มอลต์','สูตรมัลติเกรน','สูตรกล้วย','สูตรธัญพืชสีดำ','สูตรสตรอเบอร์รี่','ผสมนมแพะ','ผสมนมโค','ผสมกะทิ','ผสมถั่วดำ','อื่นๆ'];
 const UNITS = ['ขวด','ลัง','ลิตร','กก.'];
 const RD_RESULT = ['ผ่าน','ต้องแก้','ไม่ผ่าน','รอผล'];
 const RD_STATUS = ['กำลังพัฒนา','รอชิม','อนุมัติเป็น FG','พักไว้','ยกเลิก'];
@@ -531,21 +530,23 @@ const SL_CRITERIA = ['สูตรใหม่','เปลี่ยนวัต�
 const SL_STATUS = ['กำลังศึกษา','ครบกำหนด-สรุปผลแล้ว','หยุดก่อนกำหนด'];
 const SL_RESULT = ['ผ่าน','เฝ้าระวัง','ไม่ผ่าน'];
 
-/* มาตรฐานค่าควบคุม Finish Product (จาก SD-RD-004 Rev.000 — ช่วงกว้างสุดที่ครอบคลุมทุกแบรนด์ในสูตรนั้น
-   ใช้เตือนเบื้องต้นเท่านั้น ค่าจริงรายแบรนด์ให้ดู "มาตรฐานค่าควบคุมในกระบวนการผลิต.pdf" โฟลเดอร์ 00) */
-const STD = {
-  'สูตรหวานน้อย':            {brix:[7.5,9.5],  ph:[6.4,6.8]},
-  'นมถั่วเหลืองสูตรดั้งเดิม':  {brix:[10.5,13.5],ph:[6.4,6.8]},
-  'สูตรช็อคโกแลต/มอลต์':      {brix:[12.0,14.5],ph:[6.4,6.8]},
-  'สูตรมัลติเกรน':            {brix:[11.5,14.0],ph:[6.4,6.8]},
-  'สูตรกล้วย':                {brix:[10.5,13.0],ph:[6.4,6.8]},
-  'สูตรธัญพืชสีดำ':           {brix:[12.0,13.5],ph:[6.4,6.8]},
-  'สูตรสตรอเบอร์รี่':         {brix:[10.5,13.0],ph:[6.4,6.8]},
-  'ผสมนมแพะ':                 {brix:[12.0,13.0],ph:[6.4,6.8]},
-  'ผสมนมโค':                  {brix:[12.0,13.5],ph:[6.4,6.8]},
-  'ผสมกะทิ':                  {brix:[11.0,13.0],ph:[6.4,6.8]},
-  'ผสมถั่วดำ':                {brix:[11.0,13.0],ph:[6.4,6.8]},
-};
+/* หมวดสูตรพื้นฐาน + คำในชื่อสินค้า/สูตรที่บอกหมวด (ไทย + อังกฤษ) — ตัวเลขเกณฑ์และหมวดรายแบรนด์สร้างจากฐานข้อมูลหลังล็อกอิน ดู buildStd() */
+const STD_WORDS = [
+  ['สูตรหวานน้อย',        /หวานน้อย|น้ำตาลน้อย|low\s*sugar/i],
+  ['สูตรช็อคโกแลต/มอลต์',  /ช[็๊]?อ[็]?[คก]โก|โกโก้|มอลต์|มอล์ต|choc|cocoa|malt/i],
+  ['สูตรมัลติเกรน',        /มัลติเกรน|multi\s*-?\s*grain/i],
+  ['สูตรกล้วย',            /กล้วย|banana/i],
+  ['สูตรธัญพืชสีดำ',       /ธัญพืช(สี)?ดำ|black\s*seed/i],
+  ['สูตรสตรอเบอร์รี่',     /สตรอ|strawberr/i],
+  ['ผสมนมแพะ',             /แพะ|goat/i],
+  ['ผสมนมโค',              /นมโค|นมวัว|cow/i],
+  ['ผสมกะทิ',              /กะทิ|coconut/i],
+  ['ผสมถั่วดำ',            /ถั่วดำ|black\s*bean/i],
+];
+const STD_ORIGINAL = 'นมถั่วเหลืองสูตรดั้งเดิม';
+const STD_CATS = [STD_ORIGINAL].concat(STD_WORDS.map(function(w){ return w[0]; }));
+const STD_OTHER = 'อื่นๆ';                                               // ไม่มีเกณฑ์ ไม่ต้องเตือน
+const STD_NOGUESS = /โปรตีนสูง|high\s*protein|บาริสต้า|barista|ไม่มีน้ำตาล|no\s*sugar/i;   // สูตรพิเศษที่ตารางมาตรฐานไม่มี — ไม่เดาหมวด
 
 /* ================= โครงสร้างทะเบียน (คอลัมน์ตรงกับ SD-RD-10 ถึง 15) ================= */
 const REGS = {
@@ -577,6 +578,7 @@ const REGS = {
       {k:'ph',      l:'pH สุดท้าย (Finish)', type:'number', step:'0.1', half:true},
       {k:'result',  l:'ผลการทดลอง', type:'select', opt:RD_RESULT, chips:true},
       {k:'note',    l:'หมายเหตุ'},
+      {k:'category',l:'หมวดสูตร (ใช้เทียบเกณฑ์ Brix/pH)', type:'dynselect', src:stdCatOptions, blank:'— อัตโนมัติจากชื่อ —', more:true},
       {k:'_secProc',type:'section',l:'📋 กระบวนการผลิต & ค่าควบคุมเคมี (FM-RD-01)', more:true},
       {k:'steps',   l:'กระบวนการผลิต (พิมพ์ทีละบรรทัด)', type:'textarea', wide:true, more:true},
       {k:'brixBM',  l:'Brix ก่อนผสม', type:'number', step:'0.1', half:true, more:true},
@@ -616,6 +618,7 @@ const REGS = {
       {k:'nameTh',   l:'ชื่อสินค้า'},
       {k:'producedQty',l:'จำนวนที่ผลิต', type:'number', step:'0.01', half:true},
       {k:'producedUnit',l:'หน่วย', type:'select', opt:UNITS, chips:true, half:true},
+      {k:'category',l:'หมวดสูตร (ใช้เทียบเกณฑ์ Brix/pH)', type:'dynselect', src:stdCatOptions, blank:'— อัตโนมัติจากชื่อ —', more:true},
       {k:'brix',     l:'°Brix (ดึงจาก RD)', type:'number', step:'0.1', half:true, more:true},
       {k:'ph',       l:'pH (ดึงจาก RD)', type:'number', step:'0.1', half:true, more:true},
       {k:'shelfMonths',l:'อายุเก็บ (เดือน)', type:'select', opt:['12','18','24'], chips:true},
@@ -664,19 +667,52 @@ let rdBatch = {fid:'', fname:'', vol:'', lines:[]};   // เครื่อง�
    SOY_FORMULAS = สูตรมาตรฐาน SD-RD-02 (qty = กรัม/base ลิตร — ห้ามสลับลำดับ เพราะ RD เก็บอ้างอิงเป็น std-ลำดับ)
    RM_MASTER = วัตถุดิบมาตรฐาน SD-RD-03 · STD_TABLE = ค่าควบคุมการผลิต SD-RD-04 */
 let SOY_FORMULAS=[], RM_MASTER=[], STD_TABLE=[], factoryRefErr='';
+let STD={}, STD_BRANDS=[];   // เกณฑ์ Brix/pH (Finish) ที่คำนวณจาก STD_TABLE
+/* แต่ละหมวด = ช่วงกว้างสุดของทุกแบรนด์ในสูตรนั้น ยกเว้นแบรนด์เดี่ยวที่เกณฑ์หลุดจากกลุ่มชัดเจน
+   (Brix เกินกลุ่มมากกว่า 0.5 หรือ pH ตั้งแต่ 0.1) แยกเป็นหมวดย่อย "หมวด (แบรนด์)" */
+function buildStd(){
+  STD={}; STD_BRANDS=[];
+  const range=function(s){ const m=String(s||'').match(/\d+(\.\d+)?/g); return m&&m.length>1?[Number(m[0]),Number(m[1])]:null; };
+  const span=function(list,k){ return list.reduce(function(a,r){ return !r[k]?a:!a?r[k].slice():[Math.min(a[0],r[k][0]),Math.max(a[1],r[k][1])]; },null); };
+  const beyond=function(r,g,k,tol){ return !!(r[k]&&g&&(g[0]-r[k][0]>tol||r[k][1]-g[1]>tol)); };
+  const rows=STD_TABLE.map(function(r){ return {cat:baseStdCat(r[0]), brand:String(r[1]||'').replace(/^[–\-\s]+/,'').trim(), brix:range(r[10]), ph:range(r[11])}; })
+    .filter(function(r){ return r.cat && (r.brix||r.ph); });
+  STD_CATS.forEach(function(cat){
+    const all=rows.filter(function(r){ return r.cat===cat; }); if(!all.length) return;
+    const odd=all.filter(function(r){
+      const rest=all.filter(function(x){ return x!==r; });
+      return r.brand && r.brand!=='ทุกแบรนด์' && r.brand.indexOf(',')<0 && (beyond(r,span(rest,'brix'),'brix',0.501)||beyond(r,span(rest,'ph'),'ph',0.05));
+    });
+    const main=all.filter(function(r){ return odd.indexOf(r)<0; });
+    if(main.length) STD[cat]={brix:span(main,'brix'), ph:span(main,'ph')};
+    odd.forEach(function(r){
+      const short=r.brand.replace(/^laban\s*soy\s+/i,''), name=cat+' ('+short+')';
+      STD[name]={brix:r.brix, ph:r.ph||(STD[cat]||{}).ph||null};
+      STD_BRANDS.push({cat:cat, name:name, re:new RegExp(short.split(/[\s\-]+/).map(function(p){ return p.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'); }).join('[\\s\\-]*'),'i')});
+    });
+  });
+}
+/* ตัวเลือกในช่อง "หมวดสูตร" — รวมหมวดที่เคยบันทึกไว้ด้วย ค่าเดิมจะได้ไม่หายตอนแก้ไขถ้าโหลดเกณฑ์ไม่ได้ */
+function stdCatOptions(){
+  const list=[];
+  STD_CATS.forEach(function(c){ list.push(c); STD_BRANDS.forEach(function(b){ if(b.cat===c) list.push(b.name); }); });
+  state.rd.concat(state.fg).forEach(function(r){ if(r.category && r.category!==STD_OTHER && list.indexOf(r.category)<0) list.push(r.category); });
+  return list.concat(STD_OTHER).map(function(c){ return {value:c, label:c+(c===STD_OTHER?' (ไม่เทียบเกณฑ์)':'')}; });
+}
 async function loadFactoryRef(){
   try{
     const res=await sbREST('factory_ref?select=key,data', {method:'GET'});
     const d={}; (await res.json()).forEach(function(r){ d[r.key]=r.data; });
     if(!Array.isArray(d.soy_formulas)) throw new Error('ไม่พบข้อมูลสูตร');
     SOY_FORMULAS=d.soy_formulas; RM_MASTER=d.rm_master||[]; STD_TABLE=d.std_table||[]; factoryRefErr='';
+    buildStd();
   }catch(e){
     if(String(e.message).indexOf('session expired')>=0) throw e;
     if(!SOY_FORMULAS.length) factoryRefErr='โหลดข้อมูลมาตรฐานโรงงานไม่ได้ — กด 🔄 เพื่อลองใหม่';   // แอปส่วนอื่นยังใช้ต่อได้
   }
   renderFactoryRef();
 }
-function clearFactoryRef(){ SOY_FORMULAS=[]; RM_MASTER=[]; STD_TABLE=[]; factoryRefErr=''; renderFactoryRef(); }
+function clearFactoryRef(){ SOY_FORMULAS=[]; RM_MASTER=[]; STD_TABLE=[]; factoryRefErr=''; buildStd(); renderFactoryRef(); }
 function renderFactoryRef(){
   const n=document.getElementById('rmmaster-n'), box=document.getElementById('rmmaster-box'), sb=document.getElementById('std-body');
   if(n) n.textContent=RM_MASTER.length;
@@ -734,6 +770,7 @@ function renderBatchEditor(){
     else note.style.display='none';
   }
   renderBatchTable();
+  checkStd('rd');   // สูตรที่เลือกช่วยบอกหมวดได้
 }
 function renderBatchTable(){
   const t=document.getElementById('batch-table'); if(!t) return;
@@ -2033,7 +2070,7 @@ function refreshDynSelects(reg){
     const el=document.getElementById(`f-${reg}-${f.k}`); if(!el) return;
     const cur=el.value;
     const opts=(f.src&&f.src())||[];
-    el.innerHTML='<option value=""></option>'+opts.map(o=>`<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('');
+    el.innerHTML='<option value="">'+esc(f.blank||'')+'</option>'+opts.map(o=>`<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('');
     el.value=cur;
   });
 }
@@ -2139,18 +2176,55 @@ function delEntry(reg,id){
 }
 
 /* ================= เช็คมาตรฐาน Brix/pH ================= */
+/* หมวดพื้นฐานจากข้อความ — คืนค่าว่างถ้าไม่มีคำบอกหมวด หรือเข้าได้หลายหมวด */
+function baseStdCat(text){
+  const t=String(text||''), hit=STD_WORDS.filter(function(w){ return w[1].test(t); });
+  if(hit.length) return hit.length===1 ? hit[0][0] : '';
+  return /ดั้งเดิม|original|yummy/i.test(t) ? STD_ORIGINAL : '';
+}
+/* เดาหมวดจากชื่อสินค้าก่อน แล้วจึงดูชื่อสูตรที่ใช้ • ถ้าชื่อใดบอกแบรนด์ที่มีเกณฑ์ของตัวเอง ใช้เกณฑ์แบรนด์นั้น */
+function guessStdCat(name,fname){
+  const clean=function(s){ return String(s||'').replace(/\(ยกเว้น[^)]*\)/g,''); };   // "(ยกเว้น แบรนด์ ก)" ไม่ใช่สินค้าของแบรนด์ ก
+  const a=clean(name), b=clean(fname);
+  if(STD_NOGUESS.test(a)||STD_NOGUESS.test(b)) return '';
+  const fromB=baseStdCat(b), cat=baseStdCat(a)||fromB; if(!cat) return '';
+  const hay=a+(fromB===cat?' '+b:'');
+  const own=STD_BRANDS.find(function(x){ return x.cat===cat && x.re.test(hay); });
+  return own?own.name:cat;
+}
+/* หมวดที่ใช้เทียบเกณฑ์: ที่เลือกไว้ → หมวดของ RD ต้นทาง (เฉพาะ FG) → เดาจากชื่อ → เดาจากสูตรที่ใช้ */
+function stdCatOf(reg){
+  const val=function(k){ return (document.getElementById('f-'+reg+'-'+k)||{}).value||''; };
+  if(val('category')) return {cat:val('category'), auto:false};
+  const src = reg==='fg' ? state.rd.find(function(r){ return r.code && r.code===val('sourceRd'); }) : null;
+  if(src && src.category) return {cat:src.category, auto:false};
+  const batch = reg==='rd' ? rdBatch : (src&&src.batch);
+  return {cat: guessStdCat(val(reg==='rd'?'name':'nameTh'), batch&&batch.fname), auto:true};
+}
+function pickStdCat(reg){
+  const more=document.getElementById('more-'+reg), el=document.getElementById('f-'+reg+'-category');
+  if(more) more.open=true;
+  if(el){ el.scrollIntoView({block:'center'}); el.focus({preventScroll:true}); }
+}
 function checkStd(reg){
   if(reg!=='rd'&&reg!=='fg') return;
   const box=document.getElementById('stdwarn-'+reg); if(!box) return;
-  const cat=(document.getElementById(`f-${reg}-category`)||{}).value;
   const brix=parseFloat((document.getElementById(`f-${reg}-brix`)||{}).value);
   const ph=parseFloat((document.getElementById(`f-${reg}-ph`)||{}).value);
-  const std=STD[cat];
-  if(!std){ box.innerHTML=''; return; }
-  let msg=`<span class="pill info">มาตรฐาน ${esc(cat)} (Finish): Brix ${std.brix[0]}–${std.brix[1]} • pH ${std.ph[0]}–${std.ph[1]}</span> `;
-  if(!isNaN(brix)) msg += (brix>=std.brix[0]&&brix<=std.brix[1]) ? '<span class="pill ok">Brix ผ่านช่วง</span> ' : '<span class="pill bad">⚠ Brix นอกช่วงมาตรฐาน</span> ';
-  if(!isNaN(ph))   msg += (ph>=std.ph[0]&&ph<=std.ph[1]) ? '<span class="pill ok">pH ผ่านช่วง</span>' : '<span class="pill bad">⚠ pH นอกช่วงมาตรฐาน</span>';
-  box.innerHTML=msg;
+  const typed=!isNaN(brix)||!isNaN(ph), c=stdCatOf(reg), std=STD[c.cat];
+  if(!std){
+    box.innerHTML = !typed || c.cat===STD_OTHER ? ''
+      : !Object.keys(STD).length ? '<span class="pill warn">ยังโหลดเกณฑ์ Brix/pH ไม่ได้ — กด 🔄 เพื่อลองใหม่</span>'
+      : '<span class="pill warn">ยังไม่ได้เทียบเกณฑ์ Brix/pH</span> <button type="button" class="btn ghost small" onclick="pickStdCat(\''+reg+'\')">เลือกหมวดสูตร</button>';
+    return;
+  }
+  const rng=function(a){ return a[0].toFixed(1)+'–'+a[1].toFixed(1); };
+  const judge=function(name,v,a){
+    if(isNaN(v)||!a) return '';
+    return (v>=a[0]&&v<=a[1]) ? '<span class="pill ok">'+name+' ผ่านช่วง</span> ' : '<span class="pill bad">⚠ '+name+' '+v+' นอกช่วงมาตรฐาน</span> ';
+  };
+  box.innerHTML=`<span class="pill info">มาตรฐาน ${esc(c.cat)}${c.auto?' (เดาจากชื่อ)':''}: ${[std.brix&&'Brix '+rng(std.brix), std.ph&&'pH '+rng(std.ph)].filter(Boolean).join(' • ')}</span> `
+    +judge('Brix',brix,std.brix)+judge('pH',ph,std.ph);
 }
 
 /* ================= ตาราง ================= */
@@ -2826,6 +2900,7 @@ function rdPickRq(reg){
   const rq=state.rq.find(function(x){return x.code===code;});
   const nm=document.getElementById('f-rd-name');
   if(rq && nm && !nm.value.trim() && rq.productName) nm.value=rq.productName;
+  checkStd('rd');
 }
 /* ===== RD: เริ่มจากตัวอย่างเดิม / ทำรอบแก้ — คัดลอกชื่อ ใบขอ กระบวนการ และสูตร มาให้ ไม่ต้องพิมพ์ใหม่ ===== */
 function rdCopyRowHTML(){
@@ -2843,13 +2918,13 @@ function rdFillFrom(id){
   const src=state.rd.find(function(r){return r._id===id;}); if(!src) return;
   const set=function(k,v){ const el=document.getElementById('f-rd-'+k); if(el) el.value=(v==null?'':v); };
   refreshDynSelects('rd');
-  set('name',src.name); set('rqCode',src.rqCode); set('steps',src.steps);
+  set('name',src.name); set('category',src.category); set('rqCode',src.rqCode); set('steps',src.steps);
   ['brix','ph','result','note','brixBM','phBM','brixAM','phAM','brixAH','phAH'].forEach(function(k){ set(k,''); });   // ค่าที่ต้องวัดใหม่ทุกรอบ
   set('code', nextRevision(src.code||'') || nextCode('rd'));
   set('date', todayISO());
   rdBatch = src.batch ? JSON.parse(JSON.stringify(src.batch)) : {fid:'',fname:'',vol:'',lines:[]};
   if(!rdBatch.lines) rdBatch.lines=[];
-  renderBatchEditor(); syncChips('rd'); checkStd('rd');
+  renderBatchEditor(); syncChips('rd');
   const more=document.getElementById('more-rd'); if(more && (src.steps || rdBatch.lines.length)) more.open=true;
   const cs=document.getElementById('rd-copyfrom'); if(cs) cs.value=id;
   toast('คัดลอกจาก '+(src.code||'')+' แล้ว → รหัสใหม่ '+((document.getElementById('f-rd-code')||{}).value||''));
@@ -2864,10 +2939,12 @@ function fgPickRd(reg){
   const rd=state.rd.find(function(r){return r.code===rdCode;});
   if(rd){
     const nm=document.getElementById('f-fg-nameTh'); if(nm) nm.value=rd.name||'';
+    const ct=document.getElementById('f-fg-category'); if(ct) ct.value=rd.category||'';
     const bx=document.getElementById('f-fg-brix'); if(bx) bx.value=rd.brix||'';
     const ph=document.getElementById('f-fg-ph'); if(ph) ph.value=rd.ph||'';
     const dt=document.getElementById('f-fg-date'); if(dt&&rd.date) dt.value=rd.date;   // วันที่ผลิต = วันที่ของ RD
   }
+  checkStd('fg');
 }
 /* ตั้งค่าขนาดหน้ากระดาษพิมพ์แบบไดนามิก (A4 หรือ ม้วนความร้อน 57mm) — ล้างอัตโนมัติหลังพิมพ์ */
 function setPageStyle(css){
@@ -3119,7 +3196,7 @@ function init(){
   Object.keys(REGS).forEach(function(reg){ const d=document.getElementById('fold-'+reg); if(d) d.addEventListener('toggle', updateFab); });
   const sc=document.getElementById('set-stock'); if(sc) sc.checked=STOCK_ON;
   // ผูก event เช็คมาตรฐาน
-  ['rd','fg'].forEach(reg=>['category','brix','ph'].forEach(k=>{
+  ['rd','fg'].forEach(reg=>['category','name','nameTh','brix','ph'].forEach(k=>{
     const el=document.getElementById(`f-${reg}-${k}`); if(el) el.addEventListener('input',()=>checkStd(reg));
   }));
   document.getElementById('todayBox').textContent='วันนี้: '+thDate(todayISO())+' (ปี พ.ศ. '+(new Date().getFullYear()+543)+' → เลขรันปี '+beYear2()+')';
