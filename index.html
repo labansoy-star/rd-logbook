@@ -307,6 +307,19 @@ tr.flash td{animation:flashbg 2.4s ease-out}
 .quick2 .btn{border-radius:18px}
 .pickrow{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:0;border-bottom:1px solid #f1f5f9;background:#fff;padding:12px 8px;font-family:inherit;font-size:14px;cursor:pointer;color:var(--ink)}
 .pickrow:hover{background:#eff6ff}
+/* หน้าหลัก: งานที่ต้องติดตาม */
+.duecard{padding-bottom:6px}
+.duecard .duecount{font-size:12.5px;font-weight:400;color:var(--muted)}
+.duerow{padding:8px 4px;min-height:48px}
+.duerow:last-child{border-bottom:0}
+.duerow .duetxt{flex:1;min-width:0}
+.duerow .duename{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.duerow .duesub{display:block;font-size:12px;color:var(--muted);margin-top:1px}
+.duerow .go{color:var(--muted);font-size:18px;line-height:1}
+.duemore>summary{cursor:pointer;color:var(--brand);font-size:13.5px;font-weight:600;padding:11px 4px;list-style:none}
+.duemore>summary::-webkit-details-marker{display:none}
+.duemore .less,.duemore[open] .more{display:none}
+.duemore[open] .less{display:inline}
 .lopt{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:6px;cursor:pointer}
 .lopt input{width:auto;margin-top:4px;flex:0 0 auto}
 .lopt small{color:var(--muted);font-size:12px}
@@ -2277,7 +2290,7 @@ function dashOpen(reg,id){
     else{
       const r=state[reg].find(function(x){return x._id===id;});
       const s=document.getElementById('search-'+reg);
-      if(r&&s){ s.value=r.code||r.sampleCode||''; tblSearch(reg); }
+      if(r&&s){ tblClearFilters(reg); s.value=r.code||r.sampleCode||''; tblSearch(reg); }
     }
   },140);
 }
@@ -2398,23 +2411,36 @@ function renderDash(){
     {t:'Shelf-life ใกล้ถึง/เลยรอบชิม',n:slDue.length,tab:'sl',cls:slDue.length?'warn':'ok'},
     {t:'ใบเบิกทั้งหมดปีนี้',n:state.is.filter(r=>(r.code||'').startsWith('IS-'+y)).length,tab:'is',cls:''},
   ].filter(Boolean);
-  /* ลำดับใหม่: ปุ่มลัดงานที่ทำบ่อย → รายการล่าสุด → งานที่ต้องติดตาม → ภาพรวมตัวเลข */
-  let html=dashQuickHTML();
+  /* ลำดับ: งานที่ต้องติดตาม → ปุ่มลัดงานที่ทำบ่อย → รายการล่าสุด → ภาพรวมตัวเลข */
+  let html=dashDueHTML(slDue,rmOut,rmWait)+dashQuickHTML();
   html+='<h2 style="margin:6px 0 4px">🕒 รายการล่าสุด</h2><div class="hint">กดที่รายการเพื่อเปิดทำงานต่อได้ทันที — ไม่ต้องเลื่อนหาในตาราง</div>'+dashLatestHTML();
   const statsHTML='<h2 style="margin:18px 0 8px">📊 ภาพรวม</h2><div class="cards">'+stats.map(s=>`<div class="stat ${s.cls}" onclick="switchTab('${s.tab}')"><div class="n">${s.n}</div><div class="t">${s.t}</div></div>`).join('')+'</div>';
-
-  const li=[];
-  rmWait.forEach(r=>li.push(`<span class="pill warn">รอทดลอง</span> วัตถุดิบ ${esc(r.code)} ${esc(r.nameTh)}`));
-  rmOut.forEach(r=>li.push(`<span class="pill bad">สต็อกหมด</span> วัตถุดิบ ${esc(r.code)} ${esc(r.nameTh)} — คงเหลือ ${stockBalance(r)} ${esc(r.stockUnit||'')}`));
-  slDue.forEach(r=>{
-    const _lt=slLastTaste(r); const nxt=_lt?addMonths(_lt,1):addMonths(r.start,1);
-    li.push(`<span class="pill warn">ถึงรอบชิม</span> Shelf-life ${esc(r.sampleCode)} ${esc(r.name)} — รอบถัดไป ${thDate(nxt)}`);
-  });
-  html+=`<div class="card" style="margin-top:16px"><h2>🔔 งานที่ต้องติดตาม</h2><div class="hint">รวมจากทุกทะเบียน — เข้ามาดูหน้านี้ทุกสัปดาห์</div>`+
-    (li.length?('<ul style="margin-left:20px;line-height:2">'+li.map(x=>`<li>${x}</li>`).join('')+'</ul>'):'<div style="color:var(--ok)">✔ ไม่มีงานค้างที่ต้องเตือน</div>')+'</div>';
   html+=statsHTML;
 
   document.getElementById('tab-dash').innerHTML=html;
+}
+/* งานที่ต้องติดตาม: อยู่บนสุดของหน้าหลัก กดแถวเพื่อเปิดรายการนั้น
+   แสดง DUE_SHOW รายการแรก ที่เหลือพับไว้ — รอบชิมมีกำหนดวันจึงขึ้นก่อน (เรียงจากค้างนานสุด) */
+const DUE_SHOW=4;
+function dashDueHTML(slDue,rmOut,rmWait){
+  const row=function(reg,r,cls,pill,code,name,sub){
+    return '<button class="pickrow duerow" type="button" onclick="dashOpen(\''+reg+'\',\''+r._id+'\')" title="กดเพื่อเปิดรายการนี้">'
+      +'<span class="pill '+cls+'">'+pill+'</span>'
+      +'<span class="duetxt"><span class="duename"><span class="lcode">'+esc(code||'-')+'</span> '+esc(name||'-')+'</span>'
+      +'<span class="duesub">'+esc(sub)+'</span></span><span class="go" aria-hidden="true">›</span></button>';
+  };
+  const nextTaste=function(r){ return addMonths(slLastTaste(r)||r.start,1); };
+  const rows=slDue.slice().sort(function(a,b){ return nextTaste(a).localeCompare(nextTaste(b)); })
+      .map(function(r){ return row('sl',r,'warn','ถึงรอบชิม',r.sampleCode,r.name,'Shelf-life · รอบถัดไป '+thDate(nextTaste(r))); })
+    .concat(rmOut.map(function(r){ return row('rm',r,'bad','สต็อกหมด',r.code,r.nameTh,'วัตถุดิบ · คงเหลือ '+stockBalance(r)+' '+(r.stockUnit||'')); }))
+    .concat(rmWait.map(function(r){ return row('rm',r,'warn','รอทดลอง',r.code,r.nameTh,'วัตถุดิบ'); }));
+  const rest=rows.slice(DUE_SHOW);
+  return '<div class="card duecard"><h2>🔔 งานที่ต้องติดตาม'+(rows.length?' <span class="duecount">'+rows.length+' รายการ</span>':'')+'</h2>'
+    +(rows.length
+      ? rows.slice(0,DUE_SHOW).join('')
+        +(rest.length?'<details class="duemore"><summary><span class="more">ดูอีก '+rest.length+' รายการ ▾</span><span class="less">ย่อรายการ ▴</span></summary>'+rest.join('')+'</details>':'')
+      : '<div style="color:var(--ok);padding:4px 0 8px">✔ ไม่มีงานค้างที่ต้องเตือน</div>')
+    +'</div>';
 }
 /* ปุ่มลัดบนหน้าหลัก: งานที่ทำบ่อยกดครั้งเดียวถึงฟอร์ม */
 function dashQuickHTML(){
