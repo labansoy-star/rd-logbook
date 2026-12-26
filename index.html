@@ -287,6 +287,10 @@ body.formopen .fab{display:none !important}
 .fab:hover{filter:brightness(1.06)}
 
 /* ---- ข้อความแจ้งสั้นๆ (toast) ---- */
+.outbox{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;margin:12px 22px 0;padding:10px 14px;background:var(--warn-soft);border:1px solid #fcd34d;border-radius:12px;font-size:13.5px;line-height:1.6;color:#78350f}
+.outbox .msg{flex:1 1 260px;min-width:0;overflow-wrap:anywhere}
+@media(max-width:760px){ .outbox{margin:10px 12px 0} }
+@media print{ .outbox{display:none !important} }
 .toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,16px);background:#0f172a;color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;z-index:300;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none;max-width:calc(100% - 32px);text-align:center;box-shadow:0 8px 24px rgba(0,0,0,.25)}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 
@@ -440,6 +444,7 @@ body.stock-off .stock-only{display:none !important}
 </header>
 
 <nav id="nav"></nav>
+<div id="outboxBar" role="status"></div>
 <main id="main"></main>
 <div class="footer-note">RD Logbook (GitHub Pages + Supabase) • ข้อมูลเก็บในฐานข้อมูล Supabase ซิงก์อัตโนมัติทุกเครื่อง • แนะนำกด "บันทึกไฟล์สำรอง (JSON)" ที่ สำรอง/ตั้งค่า เดือนละครั้ง • <a href="old.html">เปิดหน้าตาแบบเดิม</a></div>
 <div id="printArea"></div>
@@ -1381,9 +1386,11 @@ async function doLogin(){
   }
 }
 function doLogout(){
-  if(!confirm('ออกจากระบบ?')) return;
+  const n=pendingItems().length+outboxConflicts.length;
+  if(!confirm(n ? 'มี '+n+' รายการที่ยังไม่ขึ้นระบบ\n'+(outboxStored?'รายการจะเก็บไว้ในเครื่องนี้ และกลับมาเมื่อบัญชีเดิมเข้าสู่ระบบอีกครั้ง':'เครื่องนี้เก็บรายการไว้ไม่ได้ ถ้าออกตอนนี้รายการจะหาย')+'\n\nออกจากระบบ?' : 'ออกจากระบบ?')) return;
   localStorage.removeItem(SESS_KEY); session=null;
   state={rq:[],rd:[],rm:[],fg:[],is:[],sl:[],formulas:[]}; serverIds=new Set(); serverData=new Map();
+  outboxKeys=new Set(); outboxConflicts=[]; saveFailed=false; renderOutbox();
   clearFactoryRef();
   loginScreen('');
 }
@@ -1433,9 +1440,12 @@ async function bootstrapData(){
     state=s;
     await checkRole(); applyRole();
     await loadFactoryRef();
+    const restored=outboxRestore();   // ต้องอยู่หลังรู้สิทธิ์ผู้ใช้ และก่อนวาดตาราง
     Object.keys(REGS).forEach(function(reg){ clearForm(reg); closeForm(reg); renderTable(reg); });
     hideGate(); switchTab(currentTab);   // รีเฟรชแล้วอยู่หน้าเดิม (เปิดแอปครั้งแรก = หน้าหลัก)
     setSyncInfo('ซิงก์แล้ว '+new Date().toLocaleTimeString('th-TH'));
+    saveFailed=false; renderOutbox();
+    if(restored){ pendingToast='✓ ส่งรายการที่ค้างไว้ '+restored+' รายการขึ้นระบบแล้ว'; save(); }
   }catch(e){
     if(String(e.message).indexOf('session expired')>=0) return;
     showGate('<h2 style="color:var(--bad)">โหลดข้อมูลไม่สำเร็จ</h2><div class="gate-sub">'+esc(String(e.message||e))
@@ -1470,24 +1480,163 @@ function applyRole(){
 /* ---------- บันทึก (เรียกจากทุกจุดที่เดิมเรียก save()) ----------
    editor: ส่งเฉพาะรายการที่เพิ่ม/แก้ + ลบเฉพาะรายการที่กดลบ บนเครื่องนี้ (ดู pushState)
    ผู้ใช้ทั่วไป: เพิ่มรายการใหม่อย่างเดียว • ถ้ากดรัวๆ จะรวบเป็นครั้งเดียว */
+
+/* ---------- รายการที่ยังไม่ขึ้นระบบ (กันข้อมูลหายเมื่อเน็ตหลุด) ----------
+   ทุกครั้งที่บันทึก จะเก็บรายการที่เพิ่ม/แก้ลงเครื่องนี้ก่อนส่ง และเอาออกเมื่อเซิร์ฟเวอร์ยืนยันแล้วเท่านั้น
+   โหลดหน้าใหม่/ล็อกอินใหม่ → นำกลับมาแล้วส่งซ้ำด้วย rec_id เดิม จึงไม่เกิดรายการซ้ำ
+   การลบไม่ถูกเก็บข้ามการโหลดหน้า: ถ้าลบไม่สำเร็จ รายการจะกลับมาให้ลบใหม่ (ปลอดภัยกว่าลบย้อนหลังเอง) */
+let outboxKeys=new Set();   // รายการค้างที่แท็บนี้ดูแล — ไม่ลบรายการค้างของแท็บอื่น
+let outboxStored=true;      // เก็บลงเครื่องได้หรือไม่ (พื้นที่เต็ม/ถูกปิด = false)
+let saveFailed=false;
+let outboxConflicts=[];     // รายการค้างที่บนระบบถูกแก้/ลบไปแล้ว — รอผู้ใช้เลือก (เก็บในเครื่องด้วยคีย์ขึ้นต้น "!")
+function outboxWrite(box){
+  try{
+    if(Object.keys(box).length) localStorage.setItem(outboxName(), JSON.stringify(box));
+    else localStorage.removeItem(outboxName());
+    return true;
+  }catch(e){ return false; }
+}
+function outboxName(){ return 'rd-outbox-'+((session && session.user && session.user.id)||'unknown'); }
+function outboxRead(){
+  try{ return JSON.parse(localStorage.getItem(outboxName()))||{}; }catch(e){ return {}; }
+}
+/* รายการที่เพิ่ม/แก้บนเครื่องนี้ แต่เซิร์ฟเวอร์ยังไม่ยืนยัน */
+function pendingItems(){
+  const out=[];
+  REG_KEYS.forEach(function(reg){
+    (state[reg]||[]).forEach(function(o){
+      const id=recId(o), k=reg+'|'+id; if(!id) return;
+      if(canEdit() ? serverData.get(k)!==stableJSON(o) : !serverIds.has(k)) out.push({k:k, reg:reg, data:o});
+    });
+  });
+  return out;
+}
+function pendingDeletes(){
+  if(!canEdit()) return 0;
+  const have=new Set();
+  REG_KEYS.forEach(function(reg){ (state[reg]||[]).forEach(function(o){ have.add(reg+'|'+recId(o)); }); });
+  let n=0; serverIds.forEach(function(k){ if(REG_KEYS.indexOf(k.split('|')[0])>=0 && !have.has(k)) n++; });
+  return n;
+}
+function outboxSync(){
+  if(!session) return;
+  const box=outboxRead(), items=pendingItems(), now=new Set(items.map(function(p){ return p.k; }));
+  outboxKeys.forEach(function(k){ if(!now.has(k)) delete box[k]; });
+  items.forEach(function(p){ box[p.k]={data:p.data, base:serverData.has(p.k)?serverData.get(p.k):null}; });
+  outboxKeys=now;
+  outboxStored=outboxWrite(box);
+}
+/* นำรายการค้างกลับเข้า state หลังโหลดข้อมูลจากเซิร์ฟเวอร์ — คืนจำนวนรายการที่ต้องส่ง
+   ถ้าบนระบบถูกแก้/ลบไปแล้ว จะไม่ทับและไม่ทิ้ง แต่พักไว้ให้ผู้ใช้เลือกที่แถบด้านบน */
+function outboxRestore(){
+  const box=outboxRead(), dupCodes=[]; let n=0;
+  outboxKeys=new Set(); outboxConflicts=[];
+  Object.keys(box).forEach(function(bk){
+    const held=bk.charAt(0)==='!', k=held?bk.slice(1):bk, reg=k.split('|')[0], it=box[bk];
+    if(!it || !it.data || !state[reg]) return;
+    const mine=it.data, onServer=serverIds.has(k), cur=onServer?serverData.get(k):null;
+    if(!canEdit() && it.base!==null) return;                        // บัญชีนี้แก้ของเดิมไม่ได้ — เก็บไว้ก่อน ไม่ทิ้ง
+    if(cur===stableJSON(mine) || (!canEdit() && onServer)){ delete box[bk]; return; }  // ขึ้นระบบไปแล้ว แค่คำตอบหายระหว่างทาง
+    if(held || cur!==it.base){
+      delete box[bk]; box['!'+k]=it;
+      if(!outboxConflicts.some(function(c){ return c.k===k; })) outboxConflicts.push({k:k, reg:reg, data:mine});
+      return;
+    }
+    outboxPut(reg,k,mine); outboxKeys.add(k);
+    if(!onServer && mine.code && state[reg].some(function(o){ return o!==mine && o.code===mine.code; })) dupCodes.push(mine.code);
+    n++;
+  });
+  outboxStored=outboxWrite(box);
+  if(dupCodes.length) alert('รายการที่ค้างไว้ใช้รหัสซ้ำกับรายการอื่นบนระบบ: '+dupCodes.join(', ')+'\nรายการจะถูกบันทึกไว้ทั้งคู่ กรุณาตรวจและแก้รหัสให้ไม่ซ้ำ');
+  return n;
+}
+function outboxFind(reg,k){ return state[reg].findIndex(function(o){ return reg+'|'+recId(o)===k; }); }
+function outboxPut(reg,k,o){ const i=outboxFind(reg,k); if(i>-1) state[reg][i]=o; else state[reg].push(o); }
+/* ผู้ใช้เลือก: ใช้ของตัวเอง (ส่งทับ/เพิ่มกลับ) หรือใช้ตามระบบ (ทิ้งของตัวเอง) */
+function resolveConflict(i,useMine){
+  const c=outboxConflicts[i]; if(!c || saving) return;
+  if(editing[c.reg] && c.k===c.reg+'|'+editing[c.reg]){ alert('กำลังเปิดแก้ไขรายการนี้อยู่ กรุณาบันทึกหรือยกเลิกฟอร์มก่อน'); return; }
+  if(!useMine && !confirm('ทิ้งข้อมูลที่คุณบันทึกค้างไว้ แล้วใช้ตามระบบ?\nข้อมูลที่ทิ้งจะกู้คืนไม่ได้')) return;
+  outboxConflicts.splice(i,1);
+  if(useMine){
+    outboxPut(c.reg,c.k,c.data); if(REGS[c.reg]) renderTable(c.reg);
+    pendingToast='✓ บันทึก '+outboxLabel(c)+' ขึ้นระบบแล้ว';
+    outboxSync();                     // เก็บเป็นรายการค้างปกติก่อน จึงค่อยเอาชุดที่พักไว้ออก
+  }
+  const box=outboxRead(); delete box['!'+c.k]; outboxWrite(box);
+  renderOutbox();
+  if(useMine) save();
+}
+function outboxLabel(p){ return p.reg==='formulas' ? 'สูตร '+(p.data.product||'') : (p.data.code||p.data.sampleCode||'ไม่มีรหัส'); }
+function conflictHTML(c,i){
+  const j=outboxFind(c.reg,c.k), theirs=j>-1?state[c.reg][j]:null;
+  let diff='';
+  if(theirs){
+    const labels={}; ((REGS[c.reg]||{}).fields||[]).forEach(function(f){ if(f.k) labels[f.k]=f.l; });
+    const empty=function(v){ return v===undefined||v===null||v===''; };
+    const show=function(v){ return empty(v)?'(ว่าง)':typeof v==='object'?'(ตาราง/ไฟล์แนบ)':String(v).slice(0,40); };
+    const keys=Object.keys(Object.assign({},theirs,c.data)).filter(function(f){
+      return !(empty(c.data[f])&&empty(theirs[f])) && stableJSON(c.data[f])!==stableJSON(theirs[f]); });
+    diff=keys.slice(0,6).map(function(f){ return '<br>• '+esc(labels[f]||f)+': ของคุณ '+esc(show(c.data[f]))+' / บนระบบ '+esc(show(theirs[f])); }).join('')
+      +(keys.length>6?'<br>• และอีก '+(keys.length-6)+' ช่อง':'');
+  }
+  const dis=saving?' disabled':'';
+  return '<div class="msg"><b>⚠ '+esc(outboxLabel(c))+' ที่คุณบันทึกค้างไว้ '+(theirs?'ถูกแก้จากเครื่องอื่นแล้ว':'ถูกลบออกจากระบบแล้ว')+'</b>'+diff+'</div>'
+    +'<button class="btn primary" onclick="resolveConflict('+i+',true)"'+dis+'>'+(theirs?'ใช้ของฉัน':'เพิ่มกลับเข้าระบบ')+'</button>'
+    +'<button class="btn ghost" onclick="resolveConflict('+i+',false)"'+dis+'>'+(theirs?'ใช้ตามระบบ':'ทิ้งของฉัน')+'</button>';
+}
+function renderOutbox(){
+  const el=document.getElementById('outboxBar'); if(!el) return;
+  const items=session&&saveFailed?pendingItems():[], dels=session&&saveFailed?pendingDeletes():0, total=items.length+dels, rows=[];
+  if(total){
+    const names=items.map(outboxLabel), dis=saving?' disabled':'';
+    rows.push('<div class="msg"><b>⚠ ยังไม่ขึ้นระบบ '+total+' รายการ</b>'
+      +(names.length?': '+esc(names.slice(0,5).join(', '))+(names.length>5?' และอีก '+(names.length-5)+' รายการ':''):'')
+      +(dels?' (รอลบ '+dels+')':'')
+      +(items.length?'<br>'+(outboxStored?'เก็บไว้ในเครื่องนี้แล้ว ไม่ต้องกรอกใหม่':'<b>เครื่องนี้เก็บสำรองไม่ได้ อย่าเพิ่งปิดหรือโหลดหน้าใหม่</b>'):'')+'</div>'
+      +'<button class="btn primary" onclick="retrySave()"'+dis+'>'+(saving?'กำลังบันทึก…':'ลองบันทึกอีกครั้ง')+'</button>'
+      +'<button class="btn ghost" onclick="discardPending()"'+dis+'>ทิ้งรายการค้าง</button>');
+  }
+  if(session) outboxConflicts.forEach(function(c,i){ rows.push(conflictHTML(c,i)); });
+  el.innerHTML=rows.map(function(h){ return '<div class="outbox">'+h+'</div>'; }).join('');
+}
+function retrySave(){
+  if(saving) return;
+  pendingToast='✓ บันทึกรายการที่ค้างขึ้นระบบแล้ว';
+  save();
+}
+function discardPending(){
+  if(saving) return;
+  if(!confirm('ทิ้งรายการที่ยังไม่ขึ้นระบบทั้งหมด แล้วโหลดข้อมูลล่าสุดจากระบบ?\nข้อมูลที่ทิ้งจะกู้คืนไม่ได้')) return;
+  const box=outboxRead(); outboxKeys.forEach(function(k){ delete box[k]; });
+  outboxWrite(box);
+  bootstrapData();
+}
+window.addEventListener('online', function(){ if(session && saveFailed) retrySave(); });
+
 let pendingToast='';   // ข้อความแจ้ง "ส่งขึ้นระบบแล้ว" — แสดงเมื่อบันทึกขึ้นฐานข้อมูลสำเร็จจริง
 function save(){
   if(!sbConfigured()||!session) return;
+  outboxSync();                       // เก็บลงเครื่องก่อนส่ง — ปิดหน้า/เน็ตหลุดกลางทางก็ไม่หาย
   if(saving){ dirty=true; return; }
-  saving=true; setSyncInfo('กำลังบันทึก…');
+  saving=true; setSyncInfo('กำลังบันทึก…'); renderOutbox();
   const snap=JSON.parse(JSON.stringify(state));
   const pusher = canEdit() ? pushState : pushInsertsOnly;
   return pusher(snap).then(function(){
+    saveFailed=false;
     setSyncInfo('ซิงก์แล้ว '+new Date().toLocaleTimeString('th-TH'));
     if(pendingToast && !dirty){ toast(pendingToast); pendingToast=''; }
   }).catch(function(e){
-    pendingToast='';
+    pendingToast=''; saveFailed=true; outboxSync();
     if(String(e.message).indexOf('session expired')<0){
       setSyncInfo('บันทึกไม่สำเร็จ!', true);
-      alert('บันทึกขึ้นฐานข้อมูลไม่สำเร็จ:\n'+(e.message||e)+'\n\nข้อมูลบนจอยังอยู่ ลองกดบันทึกอีกครั้ง หรือตรวจอินเทอร์เน็ต');
+      alert('บันทึกขึ้นฐานข้อมูลไม่สำเร็จ:\n'+(e.message||e)+'\n\n'
+        +(outboxStored?'รายการถูกเก็บไว้ในเครื่องนี้แล้ว ไม่ต้องกรอกใหม่':'เครื่องนี้เก็บสำรองไม่ได้ อย่าเพิ่งปิดหรือโหลดหน้าใหม่')
+        +'\nตรวจอินเทอร์เน็ต แล้วกด "ลองบันทึกอีกครั้ง" ที่แถบสีเหลืองด้านบน');
     }
   }).then(function(){
     saving=false;
+    outboxSync(); renderOutbox();
     if(dirty){ dirty=false; save(); }
   });
 }
@@ -1506,7 +1655,8 @@ async function pushInsertsOnly(snap){
   for(const reg of REG_KEYS){
     const rows=(snap[reg]||[]).filter(function(o){ var id=recId(o); return id && !serverIds.has(reg+'|'+id); });
     if(!rows.length) continue;
-    await sbREST('rd_records', {method:'POST', headers:{'Prefer':'return=minimal'},
+    // ignore-duplicates: ถ้ารอบก่อนขึ้นไปแล้วแต่คำตอบหายกลางทาง การส่งซ้ำจะข้ามแถวเดิม ไม่ติด 409 ค้าง
+    await sbREST('rd_records?on_conflict=reg,rec_id', {method:'POST', headers:{'Prefer':'resolution=ignore-duplicates,return=minimal'},
       body:JSON.stringify(rows.map(function(o){ return {reg:reg, rec_id:recId(o), data:o}; }))});
     rows.forEach(function(o){ serverIds.add(reg+'|'+recId(o)); });
   }
