@@ -1609,9 +1609,9 @@ function conflictHTML(c,i){
   const j=outboxFind(c.reg,c.k), theirs=j>-1?state[c.reg][j]:null;
   let diff='';
   if(theirs){
-    const labels={}; ((REGS[c.reg]||{}).fields||[]).forEach(function(f){ if(f.k) labels[f.k]=f.l; });
+    const labels={batch:'สูตรที่ใช้ทดลอง', items:'รายการที่เบิก', tastings:'ผลชิม', lots:'โค้ด/ล็อตซัพพลายเออร์', certFiles:'ไฟล์ใบรับรอง', ingredients:'ส่วนผสม'}; ((REGS[c.reg]||{}).fields||[]).forEach(function(f){ if(f.k) labels[f.k]=f.l; });
     const empty=function(v){ return v===undefined||v===null||v===''; };
-    const show=function(v){ return empty(v)?'(ว่าง)':typeof v==='object'?'(ตาราง/ไฟล์แนบ)':String(v).slice(0,40); };
+    const show=function(v){ return empty(v)?'(ว่าง)':typeof v==='object'?'(มีรายการ)':String(v).slice(0,40); };
     const keys=Object.keys(Object.assign({},theirs,c.data)).filter(function(f){
       return !(empty(c.data[f])&&empty(theirs[f])) && stableJSON(c.data[f])!==stableJSON(theirs[f]); });
     diff=keys.slice(0,6).map(function(f){ return '<br>• '+esc(labels[f]||f)+': ของคุณ '+esc(show(c.data[f]))+' / บนระบบ '+esc(show(theirs[f])); }).join('')
